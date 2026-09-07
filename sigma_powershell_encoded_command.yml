@@ -1,0 +1,64 @@
+title: Suspicious PowerShell Encoded Command Execution
+id: f83e4e1e-7f5c-4b3a-9c1a-2f8d3e5b6a7c
+status: stable
+description: |
+  Detects PowerShell execution using the -EncodedCommand parameter (or its
+  short-form alias -E), commonly used by attackers and adversary simulation
+  tools to obfuscate malicious commands from plaintext command-line logging.
+  Validated against Atomic Red Team test T1059.001-15 (ATHPowerShellCommandLineParameter).
+author: SOC Lab
+date: 2026/06/21
+references:
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://github.com/redcanaryco/invoke-atomicredteam
+tags:
+  - attack.execution
+  - attack.t1059.001
+  - attack.defense_evasion
+  - attack.t1027
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_encoded_full:
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+    CommandLine|contains:
+      - ' -EncodedCommand '
+      - ' -enc '
+  selection_encoded_short:
+    Image|endswith:
+      - '\powershell.exe'
+      - '\pwsh.exe'
+    CommandLine|contains: ' -E '
+  filter_legitimate:
+    CommandLine|contains:
+      - 'MicrosoftEdge'
+      - 'WindowsUpdate'
+  condition: (selection_encoded_full or selection_encoded_short) and not filter_legitimate
+falsepositives:
+  - Legitimate administrative scripts using encoded commands for unicode handling
+  - Software installers that encode arguments
+  - Note: the short-form -E flag is more prone to false matches than -EncodedCommand;
+    consider requiring a minimum base64 payload length in implementations that support it
+level: high
+fields:
+  - Image
+  - CommandLine
+  - ParentImage
+  - User
+
+# --- Validation notes (lab-specific, remove for production use) ---
+# Confirmed working against real Sysmon Event ID 1 telemetry on Windows 11 ARM64.
+# Splunk equivalent (regex field extraction required since native Windows TA field
+# extractions were not used in this lab's HEC-based forwarding pipeline):
+#
+# index=sysmon-logs sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational"
+# | rex field=_raw "EventID>(?<EventID>\d+)"
+# | where EventID="1"
+# | rex field=_raw "Image'>(?<Image>[^<]+)"
+# | rex field=_raw "CommandLine'>\"?(?<CommandLine>[^<]+)"
+# | search Image="*powershell*" CommandLine="*-E *" OR CommandLine="*-enc*" OR CommandLine="*-EncodedCommand*"
+# | table _time, Computer, User, Image, CommandLine
+# | sort -_time

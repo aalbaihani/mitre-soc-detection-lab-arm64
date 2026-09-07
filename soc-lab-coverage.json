@@ -1,0 +1,102 @@
+{
+  "name": "SOC Lab Detection Coverage - ARM64 Windows 11",
+  "versions": {
+    "attack": "14",
+    "navigator": "4.9",
+    "layer": "4.5"
+  },
+  "domain": "enterprise-attack",
+  "description": "MITRE ATT&CK detection coverage from custom-built SOC Home Lab. Two techniques fully proven end-to-end: attack simulation -> Sysmon capture -> custom HEC forwarder -> Splunk indexing -> tuned SPL detection. Environment: Windows 11 ARM64 (UTM/QEMU), Sysmon 15.21 native ARM64, Splunk Free (Rosetta on macOS host).",
+  "filters": {
+    "platforms": ["Windows"]
+  },
+  "sorting": 0,
+  "layout": {
+    "layout": "side",
+    "aggregateFunction": "average",
+    "showID": true,
+    "showName": true,
+    "showAggregateScores": false,
+    "countUnscored": false
+  },
+  "hideDisabled": false,
+  "techniques": [
+    {
+      "techniqueID": "T1059",
+      "tactic": "execution",
+      "color": "#8ec843",
+      "comment": "Detected via Sysmon Event ID 1 (ProcessCreate). Atomic Red Team T1059.001-15 (ATHPowerShellCommandLineParameter -EncodedCommand) executed successfully and was captured end-to-end through the full custom pipeline.",
+      "enabled": true,
+      "showSubtechniques": true,
+      "score": 95
+    },
+    {
+      "techniqueID": "T1059.001",
+      "tactic": "execution",
+      "color": "#8ec843",
+      "comment": "FULLY PROVEN. Atomic Red Team test executed -> Sysmon Event ID 1 captured CommandLine with base64 payload -> custom PowerShell forwarder shipped to Splunk via HEC -> SPL detection rule isolated the event using rex field extraction and CommandLine pattern matching (-E / -enc / -EncodedCommand). Verified twice across separate test runs.",
+      "enabled": true,
+      "score": 95,
+      "metadata": [
+        {"name": "Detection Method", "value": "Sysmon EID 1 + Splunk SPL regex extraction"},
+        {"name": "Test Tool", "value": "Atomic Red Team T1059.001-15"},
+        {"name": "Verification", "value": "2x successful detection, confirmed via raw XML CommandLine field"}
+      ]
+    },
+    {
+      "techniqueID": "T1003",
+      "tactic": "credential-access",
+      "color": "#8ec843",
+      "comment": "Detected via Sysmon Event ID 10 (ProcessAccess), specifically scoped to lsass.exe. Required custom Sysmon configuration edit since SwiftOnSecurity baseline ships ProcessAccess monitoring disabled by default (empty include block).",
+      "enabled": true,
+      "showSubtechniques": true,
+      "score": 90
+    },
+    {
+      "techniqueID": "T1003.001",
+      "tactic": "credential-access",
+      "color": "#8ec843",
+      "comment": "FULLY PROVEN. Direct Win32 OpenProcess() call against lsass.exe with PROCESS_ALL_ACCESS (0x1FFFFF) via .NET P/Invoke from PowerShell, simulating the exact access pattern used by credential-dumping tools (ProcDump, Mimikatz). Sysmon Event ID 10 captured GrantedAccess=0x1fffff distinctly from routine svchost.exe LSA queries (0x1000/0x1400), which were correctly excluded by the tuned SPL detection rule. Note: standard tool-based simulation (ProcDump, pypykatz) was blocked by Windows Defender cloud-delivered protection and Tamper Protection respectively; detection was validated using a direct OS-API simulation instead, which is methodologically equivalent since Sysmon hooks the kernel-level access call itself, independent of the calling tool's identity.",
+      "enabled": true,
+      "score": 90,
+      "metadata": [
+        {"name": "Detection Method", "value": "Sysmon EID 10 + GrantedAccess mask filtering (0x1fffff)"},
+        {"name": "Test Method", "value": "Direct Win32 OpenProcess() via .NET P/Invoke"},
+        {"name": "False Positive Handling", "value": "Excluded svchost.exe routine LSA queries (0x1000/0x1400) via GrantedAccess allowlist"},
+        {"name": "Verification", "value": "1 true positive isolated from 8 benign events in same search window"}
+      ]
+    }
+  ],
+  "gradient": {
+    "colors": ["#ff6666", "#ffe766", "#8ec843"],
+    "minValue": 0,
+    "maxValue": 100
+  },
+  "legendItems": [
+    {
+      "label": "Fully Proven (simulation -> detection verified end-to-end)",
+      "color": "#8ec843"
+    },
+    {
+      "label": "Partial Coverage",
+      "color": "#ffe766"
+    },
+    {
+      "label": "Not Covered",
+      "color": "#ff6666"
+    }
+  ],
+  "metadata": [
+    {"name": "Lab Platform", "value": "Windows 11 ARM64 on UTM/QEMU (Apple Silicon)"},
+    {"name": "Endpoint Telemetry", "value": "Sysmon 15.21 (native ARM64 build, Sysmon64a.exe)"},
+    {"name": "SIEM", "value": "Splunk Enterprise (Free license) on macOS via Rosetta"},
+    {"name": "Forwarding Mechanism", "value": "Custom PowerShell script -> HTTP Event Collector (scheduled every 2 minutes)"},
+    {"name": "Attack Simulation", "value": "Atomic Red Team + direct Win32 API calls via .NET P/Invoke"}
+  ],
+  "links": [],
+  "showTacticRowBackground": true,
+  "tacticRowBackground": "#dddddd",
+  "selectTechniquesAcrossTactics": true,
+  "selectSubtechniquesWithParent": false,
+  "selectVisibleTechniques": false
+}

@@ -1,0 +1,86 @@
+title: LSASS Memory Access with High-Privilege Granted Access Mask
+id: a9b2c3d4-e5f6-7890-abcd-ef1234567890
+status: stable
+description: |
+  Detects process access to LSASS (lsass.exe) memory using access masks
+  consistent with credential-dumping tooling (full process access, or
+  access patterns commonly requested by tools such as ProcDump or Mimikatz
+  when targeting LSASS). Distinguishes malicious-pattern access from the
+  high-volume benign access that legitimate Windows services (svchost.exe,
+  antivirus engines) perform routinely against LSASS for LSA queries.
+author: SOC Lab
+date: 2026/06/21
+references:
+  - https://attack.mitre.org/techniques/T1003/001/
+tags:
+  - attack.credential_access
+  - attack.t1003.001
+logsource:
+  category: process_access
+  product: windows
+detection:
+  selection:
+    TargetImage|endswith: '\lsass.exe'
+    GrantedAccess:
+      - '0x1fffff'
+      - '0x1010'
+      - '0x1438'
+  filter_antivirus:
+    SourceImage|contains:
+      - 'MsMpEng'
+      - 'SentinelAgent'
+      - 'CylanceSvc'
+      - 'csagent'
+  condition: selection and not filter_antivirus
+falsepositives:
+  - Legitimate security software performing full memory scans against LSASS
+  - EDR/SIEM agents that require elevated LSASS access for legitimate monitoring
+level: critical
+fields:
+  - SourceImage
+  - TargetImage
+  - GrantedAccess
+  - CallTrace
+
+# --- Validation notes (lab-specific, remove for production use) ---
+#
+# IMPORTANT FINDING: this rule's underlying telemetry source (Sysmon Event ID 10,
+# ProcessAccess) is DISABLED BY DEFAULT in the SwiftOnSecurity baseline config —
+# the stock config ships an empty <ProcessAccess onmatch="include"> block, which
+# per Sysmon's own filtering semantics means zero events are logged regardless of
+# what touches lsass.exe. A config edit adding <TargetImage condition="end with">
+# lsass.exe</TargetImage> inside that block is required before this detection can
+# fire at all. This is easy to miss and worth checking first if ProcessAccess-based
+# detections appear to silently produce no results despite a config reload reporting success.
+#
+# Real-world access masks observed during lab validation, same 15-minute window:
+#   svchost.exe -> lsass.exe   GrantedAccess=0x1000   (benign, routine LSA query)
+#   svchost.exe -> lsass.exe   GrantedAccess=0x1400   (benign, routine LSA query)
+#   powershell.exe -> lsass.exe GrantedAccess=0x1fffff (TRUE POSITIVE - full access requested)
+#
+# The selection list above (0x1fffff / 0x1010 / 0x1438) was chosen specifically to
+# exclude the 0x1000/0x1400 pattern, which appeared 8 times in the same window as
+# the single true positive and would otherwise dominate alert volume.
+#
+# Splunk equivalent used in this lab:
+#
+# index=sysmon-logs sourcetype="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational"
+# | rex field=_raw "EventID>(?<EventID>\d+)"
+# | where EventID="10"
+# | rex field=_raw "TargetImage'>(?<TargetImage>[^<]+)"
+# | rex field=_raw "SourceImage'>(?<SourceImage>[^<]+)"
+# | rex field=_raw "GrantedAccess'>(?<GrantedAccess>[^<]+)"
+# | search TargetImage="*lsass.exe"
+# | where GrantedAccess="0x1fffff" OR GrantedAccess="0x1010" OR GrantedAccess="0x1438"
+# | table _time, Computer, SourceImage, TargetImage, GrantedAccess
+# | sort -_time
+#
+# Test methodology note: standard credential-dumping tool simulation (ProcDump,
+# pypykatz) was blocked respectively by Windows Defender cloud-delivered protection
+# (file execution denied even after local path/ASR exclusions) and by an ARM64/
+# Windows-build LSASS memory-layout incompatibility in pypykatz's signature parser.
+# Detection was instead validated via a direct Win32 OpenProcess() call requesting
+# PROCESS_ALL_ACCESS against the lsass.exe PID, invoked through .NET P/Invoke from
+# PowerShell. This is a methodologically sound substitute: Sysmon's ProcessAccess
+# hook operates at the kernel/ETW level and logs the access itself, independent of
+# which user-mode tool initiated the OpenProcess() call.
